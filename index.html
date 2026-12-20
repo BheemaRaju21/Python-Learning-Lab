@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Python Learning Lab</title>
+<style>
+  :root { --on-accent:#ffffff; --bg:#ffffff; --panel:#f5f5f3; --text:#1f1f1e; --muted:#6b6b68; --border:#dcdcd8; --accent:#0f6e56; --accent-bg:#e1f5ee; --pass:#27500a; --fail:#a32d2d; --code:#f5f5f3; }
+  @media (prefers-color-scheme: dark) {
+    :root { --on-accent:#04342c; --bg:#1c1c1b; --panel:#262625; --text:#ecece8; --muted:#a3a39e; --border:#3a3a38; --accent:#5dcaa5; --accent-bg:#04342c; --pass:#97c459; --fail:#f09595; --code:#262625; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--text); display:flex; min-height:100vh; }
+  nav { width:260px; border-right:1px solid var(--border); padding:20px 14px; flex-shrink:0; }
+  nav h1 { font-size:18px; margin:0 0 4px; font-weight:600; }
+  nav p { margin:0 0 16px; font-size:13px; color:var(--muted); }
+  nav button { display:block; width:100%; text-align:left; padding:10px 12px; margin-bottom:6px; border:1px solid var(--border); background:transparent; color:var(--text); border-radius:8px; font-size:14px; cursor:pointer; }
+  nav button:hover { background:var(--panel); }
+  nav button.active { background:var(--accent-bg); border-color:var(--accent); color:var(--accent); font-weight:600; }
+  main { flex:1; padding:20px 28px; min-width:0; }
+  .tabs { display:flex; gap:8px; margin-bottom:16px; }
+  .tabs button { padding:8px 16px; border:1px solid var(--border); background:transparent; color:var(--text); border-radius:8px; cursor:pointer; font-size:14px; }
+  .tabs button.active { background:var(--accent); border-color:var(--accent); color:var(--on-accent); }
+  .lesson { max-width:760px; line-height:1.65; }
+  .lesson pre, pre.code { background:var(--code); border:1px solid var(--border); border-radius:8px; padding:12px; overflow:auto; font-size:13px; line-height:1.5; }
+  .lesson code { background:var(--code); padding:1px 5px; border-radius:4px; font-size:90%; }
+  .lesson pre code { background:none; padding:0; }
+  .lesson table { border-collapse:collapse; margin:12px 0; }
+  .lesson th, .lesson td { border:1px solid var(--border); padding:6px 10px; font-size:14px; }
+  textarea { width:100%; height:420px; font-family: ui-monospace, Consolas, monospace; font-size:13px; line-height:1.5; padding:12px; background:var(--code); color:var(--text); border:1px solid var(--border); border-radius:8px; resize:vertical; tab-size:4; }
+  .bar { display:flex; gap:8px; align-items:center; margin:10px 0; flex-wrap:wrap; }
+  .bar button { padding:8px 16px; border-radius:8px; border:1px solid var(--accent); background:var(--accent); color:var(--on-accent); cursor:pointer; font-size:14px; }
+  .bar button.secondary { background:transparent; color:var(--accent); }
+  .bar span { color:var(--muted); font-size:13px; }
+  #output { background:var(--code); border:1px solid var(--border); border-radius:8px; padding:12px; min-height:60px; font-family: ui-monospace, Consolas, monospace; font-size:13px; white-space:pre-wrap; }
+  .pass { color:var(--pass); } .fail { color:var(--fail); }
+  .summary { font-weight:600; margin-bottom:6px; font-family: system-ui, sans-serif; }
+  .hidden { display:none; }
+  @media (max-width: 720px) { body { flex-direction:column; } nav { width:100%; border-right:none; border-bottom:1px solid var(--border); } }
+</style>
+</head>
+<body>
+<nav>
+  <h1>Python Learning Lab</h1>
+  <p>Pick a topic</p>
+  <div id="topics"></div>
+</nav>
+<main>
+  <div class="tabs">
+    <button data-tab="lesson" class="active">Lesson</button>
+    <button data-tab="lab">Lab</button>
+    <button data-tab="solution">Solution</button>
+  </div>
+
+  <section id="tab-lesson" class="lesson"></section>
+
+  <section id="tab-lab" class="hidden">
+    <textarea id="labCode" spellcheck="false"></textarea>
+    <div class="bar">
+      <button id="runLab">Run</button>
+      <button id="saveLab" class="secondary">Save to file</button>
+      <button id="reloadLab" class="secondary">Reload from file</button>
+      <span id="labStatus"></span>
+    </div>
+  </section>
+
+  <section id="tab-solution" class="hidden">
+    <pre class="code" id="solutionCode"></pre>
+    <div class="bar"><button id="runSolution">Run solution</button></div>
+  </section>
+
+  <div id="outputWrap" class="hidden">
+    <h3 style="margin:18px 0 8px;font-size:15px">Output</h3>
+    <div id="output"></div>
+  </div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<script>
+const HEADERS = { "Content-Type": "application/json", "X-Requested-With": "learning-lab" };
+const $ = (id) => document.getElementById(id);
+let current = null;
+
+async function getFile(kind, id) {
+  const r = await fetch(`/api/file?kind=${kind}&id=${encodeURIComponent(id)}`);
+  return (await r.json()).text || "";
+}
+
+function esc(s) { return s.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c])); }
+
+function renderLesson(md) {
+  $("tab-lesson").innerHTML = window.marked ? marked.parse(md) : `<pre>${esc(md)}</pre>`;
+}
+
+async function selectTopic(id) {
+  current = id;
+  document.querySelectorAll("#topics button").forEach(b => b.classList.toggle("active", b.dataset.id === id));
+  $("outputWrap").classList.add("hidden");
+  const [lesson, lab, solution] = await Promise.all([getFile("lesson", id), getFile("lab", id), getFile("solution", id)]);
+  renderLesson(lesson);
+  $("labCode").value = lab;
+  $("solutionCode").textContent = solution;
+  $("labStatus").textContent = "";
+}
+
+function showTab(name) {
+  document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
+  ["lesson", "lab", "solution"].forEach(t => $("tab-" + t).classList.toggle("hidden", t !== name));
+}
+
+function showOutput(text) {
+  $("outputWrap").classList.remove("hidden");
+  const out = $("output");
+  out.innerHTML = "";
+  const lines = text.split("\n");
+  const pass = lines.filter(l => l.startsWith("PASS")).length;
+  const fail = lines.filter(l => l.startsWith("FAIL")).length;
+  if (pass + fail > 0) {
+    const s = document.createElement("div");
+    s.className = "summary";
+    s.textContent = `${pass} passed, ${fail} to fix`;
+    out.appendChild(s);
+  }
+  lines.forEach(line => {
+    const d = document.createElement("div");
+    d.textContent = line;
+    if (line.startsWith("PASS")) d.className = "pass";
+    if (line.startsWith("FAIL")) d.className = "fail";
+    out.appendChild(d);
+  });
+}
+
+async function run(code) {
+  showOutput("Running...");
+  try {
+    const r = await fetch("/api/run", { method: "POST", headers: HEADERS, body: JSON.stringify({ code }) });
+    const data = await r.json();
+    showOutput(data.output !== undefined ? data.output : "Error: " + (data.error || "unknown"));
+  } catch (e) {
+    showOutput("Could not reach the server. Is `python server.py` still running?");
+  }
+}
+
+$("runLab").onclick = () => run($("labCode").value);
+$("runSolution").onclick = () => run($("solutionCode").textContent);
+$("saveLab").onclick = async () => {
+  const r = await fetch("/api/save", { method: "POST", headers: HEADERS, body: JSON.stringify({ id: current, code: $("labCode").value }) });
+  $("labStatus").textContent = r.ok ? "Saved to labs/ folder." : "Save failed.";
+};
+$("reloadLab").onclick = async () => { $("labCode").value = await getFile("lab", current); $("labStatus").textContent = "Reloaded from file."; };
+$("labCode").addEventListener("keydown", (e) => {
+  if (e.key === "Tab") {
+    e.preventDefault();
+    const t = e.target, s = t.selectionStart;
+    t.value = t.value.slice(0, s) + "    " + t.value.slice(t.selectionEnd);
+    t.selectionStart = t.selectionEnd = s + 4;
+  }
+});
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
+
+(async function init() {
+  const topics = await (await fetch("/api/topics")).json();
+  topics.forEach((t, i) => {
+    const b = document.createElement("button");
+    b.dataset.id = t.id;
+    b.textContent = `${i + 1}. ${t.title.replace(/^Lesson \d+:\s*/, "")}`;
+    b.onclick = () => { selectTopic(t.id); showTab("lesson"); };
+    $("topics").appendChild(b);
+  });
+  if (topics.length) selectTopic(topics[0].id);
+})();
+</script>
+</body>
+</html>
